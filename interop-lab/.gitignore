@@ -1,0 +1,4 @@
+__pycache__/
+.venv/
+runs/
+/kaiburr-*-linux-x86_64-openssl-*.tar.gz

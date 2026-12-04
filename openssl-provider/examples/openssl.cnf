@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mounir IDRASSI
+# Example OpenSSL configuration for the experimental TLS 1.3 hybrid groups.
+# Set OPENSSL_MODULES to the directory containing kaiburr.so, then set
+# OPENSSL_CONF to this file. No TLS group is forced globally.
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+default = default_sect
+kaiburr = kaiburr_sect
+
+[default_sect]
+activate = 1
+
+[kaiburr_sect]
+module = kaiburr.so
+activate = 1
+# Loading this example opts in to the Draft01 suites. The provider default is 0.
+enable-hybrid = 1
+# retain-seed = 0
+# import-pct = fixed
+# x25519-properties = provider=default
+# drbg = CTR-DRBG
+# drbg-properties = provider=default

@@ -1,0 +1,19 @@
+[package]
+name = "age-plugin-kaiburr"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.87"
+license.workspace = true
+repository.workspace = true
+description = "Experimental Kaiburr-1792 and X25519 hybrid recipient for age and SOPS"
+
+[dependencies]
+age-core = "0.13"
+age-plugin = "0.8"
+bech32 = "0.12"
+tempfile = "3"
+kaiburr-kem.workspace = true
+getrandom.workspace = true
+sha3.workspace = true
+x25519-dalek.workspace = true
+zeroize.workspace = true

@@ -1,0 +1,196 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mounir IDRASSI
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: openssl-provider
+
+jobs:
+  linux:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Release, cc: gcc, config: Release, avx2: ON, sanitizer: '' }
+          - { name: Clang, cc: clang, config: Release, avx2: ON, sanitizer: '' }
+          - { name: Debug, cc: gcc, config: Debug, avx2: ON, sanitizer: '' }
+          - { name: Scalar, cc: gcc, config: Release, avx2: OFF, sanitizer: '' }
+          - { name: ASan-UBSan, cc: gcc, config: Debug, avx2: ON,
+              sanitizer: '-fsanitize=address,undefined -fno-omit-frame-pointer' }
+          - { name: TSan, cc: gcc, config: RelWithDebInfo, avx2: ON,
+              sanitizer: '-fsanitize=thread -fno-omit-frame-pointer' }
+    name: ${{ matrix.name }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &openssl35
+        name: Install and verify Ubuntu OpenSSL 3.5 toolchain
+        run: |
+          # Use signed Ubuntu packages from the pinned runner release, while
+          # permitting distribution security updates (currently OpenSSL 3.5.5).
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential binutils cmake python3 valgrind \
+            openssl libssl-dev libssl3t64
+          revision=$(dpkg-query -W -f='${Version}' openssl)
+          for package in libssl-dev libssl3t64; do
+            actual=$(dpkg-query -W -f='${Version}' "$package")
+            if [[ "$actual" != "$revision" ]]; then
+              echo "$package $actual does not match openssl $revision" >&2
+              exit 1
+            fi
+          done
+          upstream=${revision#*:}
+          upstream=${upstream%%-*}
+          runtime=$(openssl version)
+          headers=$(printf '#include <openssl/opensslv.h>\nOPENSSL_VERSION_STR\n' \
+            | cc -E -P -x c - | tail -n 1)
+          printf 'OpenSSL package: %s\nHeader version: %s\nCLI and runtime: %s\n' \
+            "$revision" "$headers" "$runtime"
+          if [[ ! "$upstream" =~ ^3\.5\.[0-9]+$ || "$headers" != "\"$upstream\"" ||
+                "$runtime" != "OpenSSL $upstream "* || "$runtime" != *"(Library: OpenSSL $upstream "* ]]; then
+            echo 'Expected matching OpenSSL 3.5 headers, CLI, and runtime' >&2
+            exit 1
+          fi
+      - name: Install Clang
+        if: matrix.cc == 'clang'
+        run: sudo apt-get install -y --no-install-recommends clang
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
+            -DKAIBURR_ENABLE_AVX2=${{ matrix.avx2 }} \
+            -DKAIBURR_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_C_FLAGS='${{ matrix.sanitizer }}' \
+            -DCMAKE_MODULE_LINKER_FLAGS='${{ matrix.sanitizer }}' \
+            -DCMAKE_EXE_LINKER_FLAGS='${{ matrix.sanitizer }}'
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Require the constant-time and CET tests
+        if: matrix.sanitizer == ''
+        run: |
+          # They depend on optional tools, so make sure they were configured.
+          tests=$(ctest --test-dir build -N)
+          grep -q ': ct-taint-ref$' <<< "$tests"
+          if [[ '${{ matrix.avx2 }}' == ON ]]; then
+            grep -q ': ct-taint-avx2$' <<< "$tests"
+            grep -q ': avx2-cet-notes$' <<< "$tests"
+          fi
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          TSAN_OPTIONS: halt_on_error=1
+
+  openssl-release:
+    # The table of docs/VALIDATION.md against OpenSSL releases that are built
+    # from tarballs checked against pinned hashes and the OpenSSL release key
+    # before anything is compiled. Nothing is installed system-wide.
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['4.0.3', '4.1.0']
+    name: OpenSSL ${{ matrix.release }}
+    steps:
+      - *checkout
+      - name: Install build and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential binutils cmake valgrind clang libclang-rt-dev \
+            curl gnupg perl
+      - name: Exercise reuse of the OpenSSL prefix and work directory
+        if: matrix.release == '4.1.0'
+        run: |
+          ./scripts/install-openssl-release.sh 4.0.3 \
+            "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+          stale="$RUNNER_TEMP/openssl-build/src/openssl-4.1.0"
+          mkdir -p "$stale" "$RUNNER_TEMP/openssl-build/build"
+          touch "$stale/Configure" "$RUNNER_TEMP/openssl-build/build/configdata.pm"
+      - name: Download, verify and build OpenSSL ${{ matrix.release }}
+        run: |
+          ./scripts/install-openssl-release.sh '${{ matrix.release }}' \
+            "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+      - name: Test every configuration against it
+        run: ./scripts/test-openssl-prefix.sh "$RUNNER_TEMP/openssl"
+      - name: Package and validate the selected OpenSSL ABI
+        run: |
+          export OPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl"
+          ./scripts/package-release.sh
+          KAIBURR_RELEASE_TEST_MODULE=build/repro-a/kaiburr_test.so ./tests/release_validation.sh build/package
+
+  fuzz:
+    runs-on: ubuntu-26.04
+    steps:
+      - *checkout
+      - *openssl35
+      - name: Fuzz with ASan and UBSan
+        run: |
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev
+          ./scripts/run-libfuzzer.sh 120
+
+  source-archive:
+    runs-on: ubuntu-26.04
+    steps:
+      - *checkout
+      - *openssl35
+      - name: Build a source tree without Git metadata
+        run: |
+          archive="$RUNNER_TEMP/kaiburr-source"
+          mkdir -p "$archive"
+          git -C .. archive HEAD | tar -x -C "$archive"
+          cmake -S "$archive/openssl-provider" -B "$RUNNER_TEMP/kaiburr-build" \
+            -DCMAKE_BUILD_TYPE=Release -DKAIBURR_WARNINGS_AS_ERRORS=ON \
+            -DKAIBURR_GENERATE_SBOM=ON
+          cmake --build "$RUNNER_TEMP/kaiburr-build" --parallel
+          ctest --test-dir "$RUNNER_TEMP/kaiburr-build" --output-on-failure
+          cmake --install "$RUNNER_TEMP/kaiburr-build" --prefix "$RUNNER_TEMP/kaiburr-install"
+          "$archive/openssl-provider/scripts/validate-release.sh" "$RUNNER_TEMP/kaiburr-install"
+
+  release-package:
+    runs-on: ubuntu-26.04
+    steps:
+      - *checkout
+      - *openssl35
+      - name: Gate reproducible installs and release validation
+        env:
+          CMAKE_INSTALL_LIBDIR: lib/kaiburr-ci
+          CMAKE_INSTALL_DOCDIR: share/kaiburr-ci/docs
+          PYTHONOPTIMIZE: '2'
+        run: |
+          ./scripts/package-release.sh
+          KAIBURR_RELEASE_TEST_MODULE=build/repro-a/kaiburr_test.so ./tests/release_validation.sh build/package \
+            "$CMAKE_INSTALL_LIBDIR/ossl-modules/kaiburr.so" "$CMAKE_INSTALL_DOCDIR"
+
+  rust:
+    name: Rust workspace and lab release verification
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - *checkout
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Lint with Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test the KEM, rustls groups and age plugin
+        run: cargo test --workspace --release --locked
+      - name: Verify signed and digest-pinned lab inputs
+        working-directory: interop-lab
+        run: python3 -m unittest test_release

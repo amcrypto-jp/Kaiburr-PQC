@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright 2026 Mounir IDRASSI */
+KAIBURR_1.0.0 {
+  global:
+    OSSL_provider_init;
+  local:
+    *;
+};

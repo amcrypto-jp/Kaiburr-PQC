@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!peer/
+!peer/*.py
+!peer/*.c
+!peer/*.conf
+!report.py

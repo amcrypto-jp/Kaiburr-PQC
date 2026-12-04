@@ -1,0 +1,40 @@
+[workspace]
+members = ["kaiburr-kem", "age-plugin-kaiburr"]
+default-members = [".", "kaiburr-kem"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/amcrypto-jp/Kaiburr-PQC"
+
+[workspace.dependencies]
+getrandom = "0.4"
+sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+subtle = "2.6"
+x25519-dalek = { version = "3.0", default-features = false, features = ["static_secrets", "zeroize", "precomputed-tables"] }
+zeroize = { version = "1.9", features = ["derive"] }
+kaiburr-kem = { version = "1.0.0", path = "kaiburr-kem" }
+
+[package]
+name = "rustls-kaiburr"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.85"
+license.workspace = true
+repository.workspace = true
+description = "Experimental Kaiburr–X25519 Draft01 key exchange groups for rustls"
+
+[dependencies]
+kaiburr-kem.workspace = true
+getrandom.workspace = true
+rustls = { version = "0.23.46", default-features = false, features = ["std"] }
+x25519-dalek.workspace = true
+
+[dev-dependencies]
+sha3.workspace = true
+shake.workspace = true
+rustls = { version = "0.23.46", default-features = false, features = ["std", "ring"] }
+ring = "0.17.14"

@@ -1,0 +1,18 @@
+[package]
+name = "kaiburr-kem"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.85"
+license.workspace = true
+repository.workspace = true
+description = "Experimental Kaiburr key encapsulation in safe Rust"
+
+[dependencies]
+getrandom.workspace = true
+sha3.workspace = true
+shake.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+sha2 = "0.11"

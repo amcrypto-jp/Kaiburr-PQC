@@ -1,0 +1,5 @@
+# CI denies Clippy warnings, so new lints arrive only when this is raised.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
